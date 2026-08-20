@@ -27,6 +27,7 @@ class MatchResult:
     page: int
     score: float
     rects: list[tuple[float, float, float, float]]  # one per source line
+    ocr_confidence: float | None  # mean Tesseract conf (0-1) of matched words, if OCR'd
 
 
 def _ordered_words(words: list[Word]) -> list[Word]:
@@ -66,6 +67,13 @@ def _words_to_line_rects(words: list[Word]) -> list[tuple[float, float, float, f
         y1 = max(w.y1 for w in group)
         rects.append((x0, y0, x1, y1))
     return rects
+
+
+def _mean_ocr_confidence(words: list[Word]) -> float | None:
+    confs = [w.ocr_conf for w in words if w.ocr_conf is not None]
+    if not confs:
+        return None
+    return (sum(confs) / len(confs)) / 100.0
 
 
 def _match_in_words(query: str, words: list[Word]) -> tuple[float, list[Word]] | None:
@@ -119,7 +127,12 @@ def find_snippet(
             hit = _match_in_words(query, band_words)
             if hit is not None:
                 score, matched_words = hit
-                return MatchResult(page=anchor_page.page, score=score, rects=_words_to_line_rects(matched_words))
+                return MatchResult(
+                    page=anchor_page.page,
+                    score=score,
+                    rects=_words_to_line_rects(matched_words),
+                    ocr_confidence=_mean_ocr_confidence(matched_words),
+                )
 
     best: MatchResult | None = None
     for page_data in pages:
@@ -127,7 +140,12 @@ def find_snippet(
         if hit is None:
             continue
         score, matched_words = hit
-        result = MatchResult(page=page_data.page, score=score, rects=_words_to_line_rects(matched_words))
+        result = MatchResult(
+            page=page_data.page,
+            score=score,
+            rects=_words_to_line_rects(matched_words),
+            ocr_confidence=_mean_ocr_confidence(matched_words),
+        )
         if best is None or result.score > best.score:
             best = result
 

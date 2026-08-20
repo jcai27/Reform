@@ -122,17 +122,33 @@ Two separate stores, for two separate concerns:
    index using fuzzy alignment (`rapidfuzz.fuzz.partial_ratio_alignment`), not the
    model's say-so. If found, that gives us the bounding box(es) to highlight, plus a
    match score.
-4. **Combine into a confidence score** (`extraction.py`) — final confidence is
-   `0.5 * model's_self_reported_confidence + 0.5 * grounding_match_score`, and if the
-   snippet can't be located in the document at all, confidence is capped low
-   regardless of how sure the model claims to be. **This is the key design decision**:
-   an LLM's self-reported confidence is not well-calibrated on its own (models are
-   often equally "confident" whether right or wrong), so we don't trust it in
-   isolation. We treat it as one signal and cross-check it against something we can
-   verify independently — whether the claimed source text is actually on the page,
-   and roughly where. A value we can't find gets a low score even if the model swears
-   it's right, because we also can't draw a highlight box for it, and an unverifiable
-   highlight-less "high confidence" would be actively misleading to an operator.
+4. **Combine into a confidence score** (`extraction.py`) — a weighted sum of independent
+   signals, not just the model's word for it:
+   - `llm_confidence` — the model's own self-reported certainty.
+   - `grounding_score` — the fuzzy-match quality of locating the model's claimed
+     `source_text` in our own text extraction (step 3). Catches confident-but-wrong
+     answers: if the claimed text isn't actually on the page, that's a strong signal
+     regardless of how sure the model sounds.
+   - `ocr_confidence` — Tesseract's own per-character read-accuracy estimate for the
+     matched words, *when OCR did the reading*. This is a different failure mode than
+     grounding: it speaks to whether the scanned characters were legible at all, not
+     whether the text exists.
+
+   Grounded, non-OCR fields (the common case — a digital PDF's embedded text layer is
+   exact, not a recognition guess) blend `0.5 * llm_confidence + 0.5 * grounding_score`.
+   When OCR was involved, the weights become `0.4 * llm + 0.3 * grounding + 0.3 * ocr` —
+   folding in a constant "1.0" for OCR confidence on non-OCR fields would just dilute
+   the two signals that are real, so the weight set adapts to which signals actually
+   apply. If the snippet can't be located in the document at all, confidence is capped
+   low regardless of how sure the model claims to be.
+
+   **This is the key design decision**: an LLM's self-reported confidence is not
+   well-calibrated on its own (models are often equally "confident" whether right or
+   wrong), so we don't trust it in isolation — we treat it as one signal among several
+   and cross-check it against things we can verify independently. A value we can't find
+   gets a low score even if the model swears it's right, because we also can't draw a
+   highlight box for it, and an unverifiable highlight-less "high confidence" would be
+   actively misleading to an operator.
 5. **Row-level anchoring for line items** — short, generic snippets (a bare quantity
    like `"18"`, a currency amount) can ambiguously match more than one spot on a page.
    Since a line item's `description` is normally long and unique, it's grounded first;
@@ -199,9 +215,17 @@ With more time:
   team would want to drop in a batch of documents and come back to results, which
   argues for a background job queue and status polling/webhooks instead of a blocking
   request.
-- **Confidence calibration**: the 50/50 blend of self-reported confidence and grounding
-  score was a reasoned starting point, not something tuned against labeled data. With
-  a set of real documents and known-correct answers, this could be calibrated (or
-  replaced with a small trained model) instead of a fixed formula.
+- **Confidence calibration**: the weighted-sum formula (blending LLM confidence,
+  grounding score, and OCR confidence where applicable) was reasoned from first
+  principles, not tuned against labeled data. With a set of real documents and
+  known-correct answers, the weights could be calibrated (or replaced with a small
+  trained model) instead of fixed constants. A semantic/embedding-based signal (e.g.
+  "does this value's surrounding context look like where a consignee address should
+  be") was considered and deliberately left out for now — grounding already answers
+  the sharper question of whether the exact claimed text exists on the page, which
+  matters more for identifiers/codes/addresses than semantic similarity would, and an
+  embedding call adds latency/cost for a softer signal. A cheaper version worth
+  revisiting: a keyword-proximity check (e.g. does "Consignee" appear near the
+  matched location) as a plausibility signal, without a full embedding model.
 - **Auth & audit trail**: who uploaded what, when a field was manually corrected, and
   by whom — needed before this could be a real multi-user tool.

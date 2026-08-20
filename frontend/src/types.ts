@@ -11,6 +11,7 @@ export interface FieldResult {
   source_text: string | null;
   llm_confidence: number;
   grounding_score: number;
+  ocr_confidence: number | null;
   confidence: number;
   bboxes: BBox[];
   edited: boolean;

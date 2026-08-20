@@ -9,11 +9,26 @@ from .pdf_words import PageData, extract_pages
 
 # When we can't ground a value in the page's own text/word index at all, we
 # can't verify it or highlight it -- so we cap confidence low regardless of
-# how sure the model claims to be. Grounded values blend the model's
-# self-reported confidence with the independent fuzzy-match score.
+# how sure the model claims to be.
 UNGROUNDED_CONFIDENCE_CAP = 0.3
-LLM_CONFIDENCE_WEIGHT = 0.5
-GROUNDING_WEIGHT = 0.5
+
+# Grounded values blend independent signals into one confidence score:
+#   - llm_confidence   the model's own self-reported certainty
+#   - grounding_score  whether/how well the model's claimed source text was
+#                       actually found in our own text extraction (rapidfuzz
+#                       match ratio) -- catches confident-but-wrong answers
+#   - ocr_confidence    Tesseract's own per-character read-accuracy estimate,
+#                       *only meaningful when OCR did the reading*: it speaks
+#                       to whether the scanned characters were legible, which
+#                       is a different failure mode than "is this text on the
+#                       page at all" (grounding) or "did the model pick the
+#                       right value" (llm_confidence)
+# Weights are only defined over signals that actually apply: the embedded
+# PDF text layer is exact (not a recognition guess), so there is no OCR
+# uncertainty to weigh in when OCR wasn't used -- folding in a constant 1.0
+# there would just dilute the two signals that are real.
+WEIGHTS_WITH_OCR = {"llm": 0.4, "grounding": 0.3, "ocr": 0.3}
+WEIGHTS_WITHOUT_OCR = {"llm": 0.5, "grounding": 0.5}
 
 HEADER_FIELD_NAMES = (
     "bill_of_lading_number",
@@ -59,7 +74,15 @@ def _build_field(
         )
 
     grounding_score = match.score / 100.0
-    confidence = LLM_CONFIDENCE_WEIGHT * llm_confidence + GROUNDING_WEIGHT * grounding_score
+    if match.ocr_confidence is not None:
+        w = WEIGHTS_WITH_OCR
+        confidence = (
+            w["llm"] * llm_confidence + w["grounding"] * grounding_score + w["ocr"] * match.ocr_confidence
+        )
+    else:
+        w = WEIGHTS_WITHOUT_OCR
+        confidence = w["llm"] * llm_confidence + w["grounding"] * grounding_score
+
     bboxes = [
         BBox(page=match.page, x0=r[0], y0=r[1], x1=r[2], y1=r[3]) for r in match.rects
     ]
@@ -68,6 +91,7 @@ def _build_field(
         source_text=source_text,
         llm_confidence=llm_confidence,
         grounding_score=grounding_score,
+        ocr_confidence=match.ocr_confidence,
         confidence=round(confidence, 3),
         bboxes=bboxes,
     )

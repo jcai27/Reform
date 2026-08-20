@@ -37,6 +37,10 @@ class Word:
     block: int
     line: int
     word_no: int
+    # Tesseract's own per-word read-accuracy estimate (0-100), independent of
+    # whether the text matches anything -- None for the embedded text layer,
+    # since reading an encoded character is exact, not a recognition guess.
+    ocr_conf: float | None = None
 
 
 @dataclass
@@ -73,6 +77,11 @@ def _words_from_ocr(page: fitz.Page) -> list[Word]:
         y0 = data["top"][i] / OCR_RENDER_ZOOM
         x1 = (data["left"][i] + data["width"][i]) / OCR_RENDER_ZOOM
         y1 = (data["top"][i] + data["height"][i]) / OCR_RENDER_ZOOM
+        # Tesseract reports -1 for boxes it doesn't consider real text (e.g.
+        # block/paragraph-level rows in the same flat table); we've already
+        # filtered to non-empty text above, but guard anyway.
+        raw_conf = data["conf"][i]
+        ocr_conf = float(raw_conf) if raw_conf is not None and float(raw_conf) >= 0 else None
         words.append(
             Word(
                 text=text,
@@ -83,6 +92,7 @@ def _words_from_ocr(page: fitz.Page) -> list[Word]:
                 block=data["block_num"][i],
                 line=data["line_num"][i],
                 word_no=data["word_num"][i],
+                ocr_conf=ocr_conf,
             )
         )
     return words

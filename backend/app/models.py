@@ -20,6 +20,7 @@ class FieldResult(BaseModel):
     source_text: Optional[str] = None
     llm_confidence: float = 0.0
     grounding_score: float = 0.0
+    ocr_confidence: Optional[float] = None
     confidence: float = 0.0
     bboxes: list[BBox] = []
     edited: bool = False
