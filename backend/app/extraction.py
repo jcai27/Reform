@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from rapidfuzz import fuzz
+
 from .llm import extract_fields
 from .matching import find_snippet
 from .models import BBox, ExtractionResult, FieldResult, LineItemResult, PageInfo
@@ -135,26 +137,95 @@ def apply_edits(
     return updated
 
 
+DUPLICATE_DESCRIPTION_SIMILARITY = 90.0
+# Matched description boxes this close together vertically, on the same
+# page, are almost certainly the same physical table row re-extracted --
+# not a coincidence.
+DUPLICATE_Y_TOLERANCE = 6.0
+
+
+def _same_bbox_row(a: LineItemResult, b: LineItemResult) -> bool:
+    a_box = a.description.bboxes[0] if a.description.bboxes else None
+    b_box = b.description.bboxes[0] if b.description.bboxes else None
+    if a_box is None or b_box is None or a_box.page != b_box.page:
+        return False
+    a_center = (a_box.y0 + a_box.y1) / 2
+    b_center = (b_box.y0 + b_box.y1) / 2
+    return abs(a_center - b_center) <= DUPLICATE_Y_TOLERANCE
+
+
+def _same_field_values(a: LineItemResult, b: LineItemResult) -> bool:
+    # Every sub-field that's populated on BOTH sides must agree -- a
+    # coincidentally-matching description alone (e.g. two genuinely
+    # different "Screw" rows) shouldn't be collapsed.
+    for name in ("hts_code", "quantity", "value"):
+        av, bv = getattr(a, name).value, getattr(b, name).value
+        if av is not None and bv is not None and av != bv:
+            return False
+    desc_a = str(a.description.value or "").strip().lower()
+    desc_b = str(b.description.value or "").strip().lower()
+    if not desc_a or not desc_b:
+        return False
+    return fuzz.ratio(desc_a, desc_b) >= DUPLICATE_DESCRIPTION_SIMILARITY
+
+
+def _dedupe_line_items(items: list[LineItemResult]) -> list[LineItemResult]:
+    """Safety net for the model re-extracting the same physical table row
+    twice (e.g. a summary section restating a row already in the main
+    table). Two rows are treated as duplicates if they're grounded to
+    (almost) the same spot on the page, or -- if grounding didn't succeed
+    for one of them -- if every populated field matches and the
+    descriptions are near-identical."""
+    kept: list[LineItemResult] = []
+    for item in items:
+        if any(_same_bbox_row(item, existing) or _same_field_values(item, existing) for existing in kept):
+            continue
+        kept.append(item)
+    return kept
+
+
+def _build_line_item(item: dict[str, Any], pages: list[PageData]) -> LineItemResult:
+    raw_by_name = {
+        "quantity": item.get("quantity"),
+        "description": item.get("description"),
+        "value": item.get("value"),
+        "hts_code": item.get("hts_code"),
+    }
+
+    # Pass 1: ground each sub-field independently, full-page. Whichever one
+    # grounds most confidently becomes the anchor for the others (a narrow
+    # vertical band around it, i.e. "the same table row") in pass 2. This is
+    # deliberately not always `description`: a short/generic description
+    # ("SCREW") can be more ambiguous across a page than a specific dollar
+    # value, while for other documents (long unique descriptions vs. bare
+    # quantities) it's the reverse -- picking per-row avoids baking in an
+    # assumption that only holds for some document layouts.
+    initial = {name: _build_field(raw, pages) for name, raw in raw_by_name.items()}
+    anchor_name = max(initial, key=lambda name: initial[name].grounding_score)
+    anchor_field = initial[anchor_name]
+
+    if not anchor_field.bboxes:
+        return LineItemResult(**initial)
+
+    final = dict(initial)
+    for name, raw in raw_by_name.items():
+        if name == anchor_name:
+            continue
+        reanchored = _build_field(raw, pages, anchor=anchor_field.bboxes[0])
+        # Only prefer the anchored result if it actually found something --
+        # otherwise keep the pass-1 full-page match rather than losing it.
+        if reanchored.bboxes:
+            final[name] = reanchored
+
+    return LineItemResult(**final)
+
+
 def run_extraction(pdf_path: str) -> ExtractionResult:
     pages = extract_pages(pdf_path)
     raw = extract_fields(pages)
 
-    line_items = []
-    for item in raw.get("line_items", []):
-        # Description text is the longest/most unique snippet in a line item
-        # and therefore the most reliable to locate first; the rest of the
-        # row's short/generic values (a bare number, a code) are then
-        # searched for near it rather than across the whole page.
-        description = _build_field(item.get("description"), pages)
-        row_anchor = description.bboxes[0] if description.bboxes else None
-        line_items.append(
-            LineItemResult(
-                quantity=_build_field(item.get("quantity"), pages, anchor=row_anchor),
-                description=description,
-                value=_build_field(item.get("value"), pages, anchor=row_anchor),
-                hts_code=_build_field(item.get("hts_code"), pages, anchor=row_anchor),
-            )
-        )
+    line_items = [_build_line_item(item, pages) for item in raw.get("line_items", [])]
+    line_items = _dedupe_line_items(line_items)
 
     doc_type_raw = raw.get("document_type") or {}
 

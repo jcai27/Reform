@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from rapidfuzz import fuzz
 
 from .models import BBox
-from .pdf_words import PageData, Word
+from .pdf_words import PageData, Word, reading_order
 
 MATCH_SCORE_THRESHOLD = 55.0
 
@@ -31,7 +31,10 @@ class MatchResult:
 
 
 def _ordered_words(words: list[Word]) -> list[Word]:
-    return sorted(words, key=lambda w: (w.block, w.line, w.word_no))
+    # Same visual reading order used to build the LLM's transcript
+    # (pdf_words.page_text), so a phrase that's contiguous in what the model
+    # read is also contiguous in what we search here.
+    return reading_order(words)
 
 
 def _build_page_text(words: list[Word]) -> tuple[str, list[Word]]:

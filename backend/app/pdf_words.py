@@ -126,6 +126,69 @@ def extract_pages(pdf_path: str) -> list[PageData]:
     return pages
 
 
+ROW_HEIGHT_TOLERANCE_FACTOR = 0.6
+MIN_ROW_TOLERANCE = 2.0
+COLUMN_GAP_THRESHOLD = 10.0  # points; a horizontal gap wider than this between
+# adjacent words on the same row usually marks a table column boundary
+# rather than a normal inter-word space.
+
+
+def _group_into_rows(words: list[Word]) -> list[list[Word]]:
+    """Groups words into visual rows by vertical (y) proximity, then sorts
+    each row left-to-right. This approximates the document's actual visual
+    reading order -- PyMuPDF's own (block, line, word_no) order doesn't
+    reliably track it for multi-column tables, where cells from different
+    rows/columns can interleave depending on how the PDF encodes text
+    blocks. A scrambled row order was corrupting both what we showed the
+    LLM and what we searched when grounding its answers -- for line-item
+    tables specifically, a row split across the wrong positions looks like
+    a missing or a duplicated item to the model."""
+    if not words:
+        return []
+    heights = [w.y1 - w.y0 for w in words if w.y1 > w.y0]
+    heights.sort()
+    median_height = heights[len(heights) // 2] if heights else 10.0
+    row_tolerance = max(median_height * ROW_HEIGHT_TOLERANCE_FACTOR, MIN_ROW_TOLERANCE)
+
+    by_y = sorted(words, key=lambda w: ((w.y0 + w.y1) / 2, w.x0))
+    rows: list[list[Word]] = []
+    row_y: float | None = None
+    for w in by_y:
+        y_center = (w.y0 + w.y1) / 2
+        if row_y is None or abs(y_center - row_y) > row_tolerance:
+            rows.append([w])
+            row_y = y_center
+        else:
+            rows[-1].append(w)
+            # Running average keeps a long row from drifting off its own
+            # start as we accumulate words across it.
+            row_y = sum((x.y0 + x.y1) / 2 for x in rows[-1]) / len(rows[-1])
+
+    for row in rows:
+        row.sort(key=lambda w: w.x0)
+    return rows
+
+
+def reading_order(words: list[Word]) -> list[Word]:
+    """Words in approximate visual reading order (see _group_into_rows)."""
+    ordered: list[Word] = []
+    for row in _group_into_rows(words):
+        ordered.extend(row)
+    return ordered
+
+
+def _row_to_text(row: list[Word]) -> str:
+    parts = [row[0].text]
+    for prev, cur in zip(row, row[1:]):
+        gap = cur.x0 - prev.x1
+        parts.append(" | " if gap > COLUMN_GAP_THRESHOLD else " ")
+        parts.append(cur.text)
+    return "".join(parts)
+
+
 def page_text(page_words: list[Word]) -> str:
-    ordered = sorted(page_words, key=lambda w: (w.block, w.line, w.word_no))
-    return " ".join(w.text for w in ordered)
+    """A layout-aware transcript for the LLM prompt: one line per visual
+    row, with a wide horizontal gap between words rendered as " | " to hint
+    at a table column boundary. This formatting is presentation only, not
+    part of the document -- the model is told not to quote it verbatim."""
+    return "\n".join(_row_to_text(row) for row in _group_into_rows(page_words) if row)
