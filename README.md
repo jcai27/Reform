@@ -229,3 +229,12 @@ With more time:
   matched location) as a plausibility signal, without a full embedding model.
 - **Auth & audit trail**: who uploaded what, when a field was manually corrected, and
   by whom — needed before this could be a real multi-user tool.
+
+
+Assumptions Made:
+
+I assumed that the tool would be local and we wouldn't have to worry about enterprise applications, so that's why I used sqlite and kept everything from LLM service to OCR on the local machine.
+
+Improvements:
+
+I would move data storage to Postgres, LLM services to a framework like LangGraph, and move general computing services to Google Cloud. This would make the system more scalable and easier to track performance over time.
