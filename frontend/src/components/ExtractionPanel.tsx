@@ -1,3 +1,4 @@
+import { documentTypeLabel } from "../highlights";
 import type { ExtractionResult, HighlightableField } from "../types";
 import ConfidenceBadge from "./ConfidenceBadge";
 
@@ -38,6 +39,14 @@ export default function ExtractionPanel({ result, highlights, activeFieldId, onS
           with lower confidence.
         </div>
       )}
+
+      <section>
+        <h3>Document Type</h3>
+        <div className="doc-type-row">
+          <span className="doc-type-label">{documentTypeLabel(result.document_type)}</span>
+          <ConfidenceBadge confidence={result.document_type_confidence} found={result.document_type !== "other"} />
+        </div>
+      </section>
 
       <section>
         <h3>Document Details</h3>

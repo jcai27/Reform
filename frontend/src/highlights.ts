@@ -1,4 +1,14 @@
-import type { ExtractionResult, FieldResult, HighlightableField } from "./types";
+import type { DocumentType, ExtractionResult, FieldResult, HighlightableField } from "./types";
+
+const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
+  bill_of_lading: "Bill of Lading",
+  commercial_invoice: "Commercial Invoice",
+  other: "Unrecognized document type",
+};
+
+export function documentTypeLabel(type: DocumentType): string {
+  return DOCUMENT_TYPE_LABELS[type];
+}
 
 function toDisplay(field: FieldResult): string {
   if (field.value === null || field.value === undefined) return "—";

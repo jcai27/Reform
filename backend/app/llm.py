@@ -32,6 +32,16 @@ _NUMBER_FIELD = {
     "additionalProperties": False,
 }
 
+_DOCUMENT_TYPE_FIELD = {
+    "type": "object",
+    "properties": {
+        "value": {"type": "string", "enum": ["bill_of_lading", "commercial_invoice", "other"]},
+        "confidence": {"type": "number"},
+    },
+    "required": ["value", "confidence"],
+    "additionalProperties": False,
+}
+
 _LINE_ITEM = {
     "type": "object",
     "properties": {
@@ -50,6 +60,7 @@ RESPONSE_SCHEMA = {
     "schema": {
         "type": "object",
         "properties": {
+            "document_type": _DOCUMENT_TYPE_FIELD,
             "bill_of_lading_number": _STRING_FIELD,
             "invoice_number": _STRING_FIELD,
             "shipper_name": _STRING_FIELD,
@@ -60,6 +71,7 @@ RESPONSE_SCHEMA = {
             "line_items": {"type": "array", "items": _LINE_ITEM},
         },
         "required": [
+            "document_type",
             "bill_of_lading_number",
             "invoice_number",
             "shipper_name",
@@ -74,10 +86,17 @@ RESPONSE_SCHEMA = {
 }
 
 SYSTEM_PROMPT = """You are a freight-forwarding operations analyst extracting structured \
-data from a shipping document (e.g. a Bill of Lading and/or Commercial Invoice, possibly \
-spanning multiple pages).
+data from a shipping document, possibly spanning multiple pages. The document is usually \
+either a Bill of Lading OR a Commercial Invoice (not necessarily both) -- classify which \
+one via "document_type": "bill_of_lading" if it's primarily a carrier's bill of lading \
+(consignment/waybill terms, carrier/vessel details, a B/L number as the primary \
+reference), "commercial_invoice" if it's primarily a sales/customs invoice (invoice \
+number as the primary reference, itemized goods with unit prices for customs valuation), \
+or "other" if it's neither. Regardless of document_type, still extract every other field \
+below if present -- a commercial invoice sometimes also carries a bill of lading number \
+and vice versa.
 
-For every field:
+For every field below document_type:
 - "value" is the extracted value (correct type: string or number). Use null if the field \
 does not appear anywhere in the document.
 - "source_text" MUST be the exact verbatim substring, copied character-for-character from \

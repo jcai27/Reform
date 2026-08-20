@@ -10,9 +10,11 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from . import storage
+from . import db, storage
 from .extraction import run_extraction
 from .models import DocumentMeta, ExtractionResult
+
+db.init_db()
 
 app = FastAPI(title="Reform Document Portal API")
 
@@ -77,6 +79,21 @@ async def extract_document(doc_id: str, force: bool = False) -> ExtractionResult
 
     storage.save_extraction(doc_id, result)
     return result
+
+
+@app.get("/api/records")
+async def list_records() -> list[dict]:
+    """Structured, queryable extracted data across all documents (from SQLite),
+    as opposed to /api/documents which lists upload metadata from disk."""
+    return db.list_documents_data()
+
+
+@app.get("/api/records/{doc_id}")
+async def get_record(doc_id: str) -> dict:
+    record = db.get_document_data(doc_id)
+    if record is None:
+        raise HTTPException(404, "No extracted record for this document.")
+    return record
 
 
 @app.get("/api/health")

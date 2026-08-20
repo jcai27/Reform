@@ -67,11 +67,26 @@ backend/   FastAPI (Python), PyMuPDF for PDF parsing, OpenAI for extraction
 - `POST /api/documents` — upload a PDF, get back a document id.
 - `POST /api/documents/{id}/extract` — run (or return cached) extraction.
 - `GET /api/documents/{id}/file` — stream the original PDF to the viewer.
+- `GET /api/records` / `GET /api/records/{id}` — the extracted business data (see
+  Storage below), for reporting/querying across documents.
 
-Storage is just the filesystem (`backend/data/{id}/original.pdf` +
-`extraction.json`) — no database. For a document set this small (≤5 pages, one
-operator working a document at a time) a DB would be pure overhead; see
-Improvements for what production storage should look like.
+### Storage
+
+Two separate stores, for two separate concerns:
+
+- **Filesystem** (`backend/data/{id}/original.pdf` + `extraction.json`) holds the
+  original file and the *full* extraction result, including page geometry (bounding
+  boxes, source text, grounding scores) that only the PDF viewer needs, to draw
+  highlights on one specific document's rendering.
+- **SQLite** (`backend/data/reform.db`, via the stdlib `sqlite3` module — no ORM, no
+  extra dependency) holds the extracted *business* data in two normalized tables,
+  `documents` (one row per document: BOL #, invoice #, shipper/consignee, total value,
+  document type, and a confidence column next to every value) and `line_items` (one
+  row per line item, foreign-keyed to its document). This is the queryable "what did
+  we actually extract" store an ops team would report against — e.g. "every shipment
+  from this consignee last month" — independent of any one document's PDF rendering.
+  A document set this small doesn't need Postgres; see Improvements for what
+  production storage should look like at real scale/concurrency.
 
 ### Extraction pipeline
 
@@ -82,12 +97,12 @@ Improvements for what production storage should look like.
    PNG of each page.
 2. **Ask the model for structured fields** (`llm.py`) — the transcript (per-page text)
    and the page images are sent together to OpenAI with a strict JSON schema
-   (`response_format: json_schema`) covering all the required header fields and a
-   `line_items` array. Sending both text *and* images means it still works on scans or
-   pages where the text layer is messy, while text keeps token cost down and improves
-   accuracy on digital PDFs. **Critically, every field's schema also asks for
-   `source_text`** — the exact verbatim substring the model read the value from, not a
-   paraphrase.
+   (`response_format: json_schema`) covering `document_type` (see below), all the
+   required header fields, and a `line_items` array. Sending both text *and* images
+   means it still works on scans or pages where the text layer is messy, while text
+   keeps token cost down and improves accuracy on digital PDFs. **Critically, every
+   field's schema also asks for `source_text`** — the exact verbatim substring the
+   model read the value from, not a paraphrase.
 3. **Ground each value back to a location** (`matching.py`) — for each field, we take
    the model's `source_text` and independently re-locate it in *our own* word/bbox
    index using fuzzy alignment (`rapidfuzz.fuzz.partial_ratio_alignment`), not the
@@ -111,6 +126,15 @@ Improvements for what production storage should look like.
    same table row") for that row's quantity/value/HTS code, before falling back to a
    full-page search. This measurably fixed real mismatches during testing (a `"18"`
    quantity was initially grounding to an unrelated `"18"` elsewhere on the page).
+6. **Classify document type** — real documents in this pipeline aren't necessarily a
+   combined BOL+invoice like the sample; they're often *just* a bill of lading or
+   *just* a commercial invoice. The model classifies `document_type` directly (with
+   its own confidence) based on which set of terms/structure dominates the page — but
+   this doesn't gate which fields get extracted. We still attempt every field
+   regardless of type, since an invoice sometimes carries a BOL number too and vice
+   versa; classification is informational (drives the UI badge and the `document_type`
+   column for filtering/reporting in SQLite), not a hard schema switch. There's no
+   bounding box for it — it's a property of the whole document, not a located span.
 
 ### Frontend
 
@@ -130,6 +154,10 @@ document extracted cleanly.
   customer-facing product, matching the brief.
 - `total_value_of_goods` means total declared value of goods, not freight/insurance
   charges.
+- `document_type` is a best-effort classification (`bill_of_lading` /
+  `commercial_invoice` / `other`) based on document structure/terminology, not a
+  guarantee — a document that's ambiguous (e.g. a commercial invoice that also lists a
+  B/L number, which is common) is classified by whichever role dominates the page.
 - Line item HTS codes and monetary values are extracted as they appear; no validation
   against real HTS code tables or currency normalization is performed.
 - No real customer documents were available, so `sample-docs/sample_bol_invoice.pdf`

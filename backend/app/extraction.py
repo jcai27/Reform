@@ -83,7 +83,11 @@ def run_extraction(pdf_path: str) -> ExtractionResult:
             )
         )
 
+    doc_type_raw = raw.get("document_type") or {}
+
     return ExtractionResult(
+        document_type=doc_type_raw.get("value") or "other",
+        document_type_confidence=float(doc_type_raw.get("confidence") or 0.0),
         bill_of_lading_number=_build_field(raw.get("bill_of_lading_number"), pages),
         invoice_number=_build_field(raw.get("invoice_number"), pages),
         shipper_name=_build_field(raw.get("shipper_name"), pages),

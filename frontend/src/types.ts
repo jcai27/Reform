@@ -29,7 +29,11 @@ export interface PageInfo {
   ocr_used: boolean;
 }
 
+export type DocumentType = "bill_of_lading" | "commercial_invoice" | "other";
+
 export interface ExtractionResult {
+  document_type: DocumentType;
+  document_type_confidence: number;
   bill_of_lading_number: FieldResult;
   invoice_number: FieldResult;
   shipper_name: FieldResult;
@@ -47,6 +51,7 @@ export interface DocumentMeta {
   num_pages: number;
   uploaded_at: string;
   extracted: boolean;
+  document_type: DocumentType | null;
 }
 
 // A flattened, UI-friendly view of one extracted field, used to drive both

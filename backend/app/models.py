@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel
+
+DocumentType = Literal["bill_of_lading", "commercial_invoice", "other"]
 
 
 class BBox(BaseModel):
@@ -37,6 +39,8 @@ class PageInfo(BaseModel):
 
 
 class ExtractionResult(BaseModel):
+    document_type: DocumentType = "other"
+    document_type_confidence: float = 0.0
     bill_of_lading_number: FieldResult
     invoice_number: FieldResult
     shipper_name: FieldResult
@@ -54,3 +58,4 @@ class DocumentMeta(BaseModel):
     num_pages: int
     uploaded_at: str
     extracted: bool = False
+    document_type: Optional[DocumentType] = None

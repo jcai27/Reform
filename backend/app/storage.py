@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 import pymupdf as fitz
 
+from . import db
 from .models import DocumentMeta, ExtractionResult
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
@@ -72,7 +73,9 @@ def save_extraction(doc_id: str, result: ExtractionResult) -> None:
     meta = get_meta(doc_id)
     if meta:
         meta.extracted = True
+        meta.document_type = result.document_type
         _save_meta(meta)
+        db.upsert_extraction(doc_id, meta.filename, meta.uploaded_at, result)
 
 
 def list_documents() -> list[DocumentMeta]:

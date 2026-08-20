@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { DragEvent } from "react";
 import { listDocuments, uploadDocument } from "../api";
+import { documentTypeLabel } from "../highlights";
 import type { DocumentMeta } from "../types";
 
 interface Props {
@@ -91,6 +92,7 @@ export default function UploadScreen({ onUploaded }: Props) {
                 <button onClick={() => onUploaded(doc)}>
                   {doc.filename}
                   <span className="recent-meta">
+                    {doc.document_type && `${documentTypeLabel(doc.document_type)} · `}
                     {doc.num_pages} page{doc.num_pages !== 1 ? "s" : ""} ·{" "}
                     {new Date(doc.uploaded_at).toLocaleString()}
                   </span>
