@@ -1,4 +1,4 @@
-import type { DocumentMeta, ExtractionResult } from "./types";
+import type { DocumentMeta, ExtractionResult, SaveEditsPayload } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8000";
 
@@ -31,6 +31,15 @@ export async function listDocuments(): Promise<DocumentMeta[]> {
 export async function extractDocument(id: string, force = false): Promise<ExtractionResult> {
   const res = await fetch(`${API_BASE}/api/documents/${id}/extract?force=${force}`, {
     method: "POST",
+  });
+  return handle<ExtractionResult>(res);
+}
+
+export async function saveEdits(id: string, payload: SaveEditsPayload): Promise<ExtractionResult> {
+  const res = await fetch(`${API_BASE}/api/documents/${id}/edits`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
   return handle<ExtractionResult>(res);
 }

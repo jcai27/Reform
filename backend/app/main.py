@@ -11,8 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from . import db, storage
-from .extraction import run_extraction
-from .models import DocumentMeta, ExtractionResult
+from .extraction import apply_edits, run_extraction
+from .models import DocumentMeta, ExtractionResult, SaveEditsRequest
 
 db.init_db()
 
@@ -79,6 +79,17 @@ async def extract_document(doc_id: str, force: bool = False) -> ExtractionResult
 
     storage.save_extraction(doc_id, result)
     return result
+
+
+@app.post("/api/documents/{doc_id}/edits", response_model=ExtractionResult)
+async def save_edits(doc_id: str, edits: SaveEditsRequest) -> ExtractionResult:
+    cached = storage.get_cached_extraction(doc_id)
+    if cached is None:
+        raise HTTPException(404, "No extraction on record for this document yet.")
+
+    updated = apply_edits(cached, edits.fields, edits.line_items)
+    storage.save_extraction(doc_id, updated)
+    return updated
 
 
 @app.get("/api/records")

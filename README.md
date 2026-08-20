@@ -69,6 +69,20 @@ backend/   FastAPI (Python), PyMuPDF for PDF parsing, OpenAI for extraction
 - `GET /api/documents/{id}/file` — stream the original PDF to the viewer.
 - `GET /api/records` / `GET /api/records/{id}` — the extracted business data (see
   Storage below), for reporting/querying across documents.
+- `POST /api/documents/{id}/edits` — save manual corrections from the UI (see
+  Human corrections below).
+
+### Human corrections
+
+Any field can be corrected in the UI ("Edit data" → edit inline → "Save changes").
+A saved edit is treated as ground truth: `confidence` is set to 1.0 and the field is
+flagged `edited: true`, distinct from an AI-grounded confidence score (shown as a
+blue "Edited" badge in the UI rather than a percentage). We deliberately don't try to
+re-locate an edited value on the page to draw a new highlight box: the value was typed
+free-form (e.g. `31999.5` rather than "$31,999.50" as printed), so fuzzy-matching it
+back against the page text would be unreliable, and a wrong highlight is worse than
+none. The save request is a partial diff — only fields actually changed are sent — so
+untouched fields keep their original AI confidence and highlight untouched.
 
 ### Storage
 

@@ -13,6 +13,7 @@ export interface FieldResult {
   grounding_score: number;
   confidence: number;
   bboxes: BBox[];
+  edited: boolean;
 }
 
 export interface LineItemResult {
@@ -62,6 +63,23 @@ export interface HighlightableField {
   value: string;
   confidence: number;
   bboxes: BBox[];
+  edited: boolean;
   group: "header" | "line-item";
   rowIndex?: number;
+}
+
+export type HeaderFieldKey =
+  | "bill_of_lading_number"
+  | "invoice_number"
+  | "shipper_name"
+  | "shipper_address"
+  | "consignee_name"
+  | "consignee_address"
+  | "total_value_of_goods";
+
+export type LineItemFieldKey = "quantity" | "description" | "value" | "hts_code";
+
+export interface SaveEditsPayload {
+  fields: Partial<Record<HeaderFieldKey, string | number | null>>;
+  line_items: Record<number, Partial<Record<LineItemFieldKey, string | number | null>>>;
 }

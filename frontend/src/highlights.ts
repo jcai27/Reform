@@ -1,4 +1,10 @@
-import type { DocumentType, ExtractionResult, FieldResult, HighlightableField } from "./types";
+import type {
+  DocumentType,
+  ExtractionResult,
+  FieldResult,
+  HeaderFieldKey,
+  HighlightableField,
+} from "./types";
 
 const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   bill_of_lading: "Bill of Lading",
@@ -18,7 +24,7 @@ function toDisplay(field: FieldResult): string {
   return field.value;
 }
 
-const HEADER_FIELDS: { key: keyof ExtractionResult; label: string }[] = [
+export const HEADER_FIELDS: { key: HeaderFieldKey; label: string }[] = [
   { key: "bill_of_lading_number", label: "Bill of Lading #" },
   { key: "invoice_number", label: "Invoice #" },
   { key: "shipper_name", label: "Shipper Name" },
@@ -39,6 +45,7 @@ export function buildHighlights(result: ExtractionResult): HighlightableField[] 
       value: toDisplay(field),
       confidence: field.confidence,
       bboxes: field.bboxes,
+      edited: field.edited,
       group: "header",
     });
   }
@@ -52,6 +59,7 @@ export function buildHighlights(result: ExtractionResult): HighlightableField[] 
         value: toDisplay(field),
         confidence: field.confidence,
         bboxes: field.bboxes,
+        edited: field.edited,
         group: "line-item",
         rowIndex,
       });

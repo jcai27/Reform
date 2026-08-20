@@ -22,6 +22,7 @@ class FieldResult(BaseModel):
     grounding_score: float = 0.0
     confidence: float = 0.0
     bboxes: list[BBox] = []
+    edited: bool = False
 
 
 class LineItemResult(BaseModel):
@@ -50,6 +51,15 @@ class ExtractionResult(BaseModel):
     total_value_of_goods: FieldResult
     line_items: list[LineItemResult]
     pages: list[PageInfo]
+
+
+class SaveEditsRequest(BaseModel):
+    """A partial update from a human correction in the UI. Only the fields
+    actually touched are included -- anything omitted keeps its existing
+    AI-extracted value, confidence, and bounding box untouched."""
+
+    fields: dict[str, Any] = {}
+    line_items: dict[int, dict[str, Any]] = {}
 
 
 class DocumentMeta(BaseModel):

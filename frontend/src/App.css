@@ -132,6 +132,49 @@
   color: var(--text-h);
 }
 
+.viewer-header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.edit-button,
+.cancel-button,
+.save-button {
+  border-radius: 6px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+}
+
+.edit-button,
+.cancel-button {
+  background: none;
+  color: var(--text-h);
+}
+
+.save-button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.save-button:disabled,
+.cancel-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.save-error-banner {
+  padding: 10px 20px;
+  margin: 0;
+  background: var(--low-bg);
+  border-bottom: 1px solid var(--border);
+}
+
 .viewer-body {
   display: flex;
   flex: 1;
@@ -323,6 +366,31 @@
   color: var(--low);
   background: var(--low-bg);
 }
+.confidence-edited {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.field-row-editing {
+  cursor: default;
+  gap: 6px;
+}
+
+.field-input {
+  width: 100%;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-h);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: var(--panel-bg);
+}
+
+.field-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
 
 .line-items-list {
   display: flex;
@@ -359,6 +427,10 @@
   text-align: left;
   cursor: pointer;
   font-size: 13px;
+}
+
+.line-item-field-editing {
+  cursor: default;
 }
 
 .line-item-field-label {

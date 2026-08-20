@@ -15,6 +15,17 @@ UNGROUNDED_CONFIDENCE_CAP = 0.3
 LLM_CONFIDENCE_WEIGHT = 0.5
 GROUNDING_WEIGHT = 0.5
 
+HEADER_FIELD_NAMES = (
+    "bill_of_lading_number",
+    "invoice_number",
+    "shipper_name",
+    "shipper_address",
+    "consignee_name",
+    "consignee_address",
+    "total_value_of_goods",
+)
+LINE_ITEM_FIELD_NAMES = ("quantity", "description", "value", "hts_code")
+
 
 def _build_field(
     raw: dict[str, Any] | None, pages: list[PageData], anchor: BBox | None = None
@@ -60,6 +71,44 @@ def _build_field(
         confidence=round(confidence, 3),
         bboxes=bboxes,
     )
+
+
+def _edited_field(value: Any) -> FieldResult:
+    # A human-provided correction is treated as ground truth -- full
+    # confidence, no grounding claim. We don't attempt to re-locate it on
+    # the page: the value was typed free-form (e.g. a raw number rather
+    # than "$31,999.50" as printed), so fuzzy-matching it back against the
+    # page text would be unreliable, and an incorrect highlight would be
+    # worse than none.
+    return FieldResult(
+        value=value,
+        source_text=None,
+        llm_confidence=0.0,
+        grounding_score=0.0,
+        confidence=1.0,
+        bboxes=[],
+        edited=True,
+    )
+
+
+def apply_edits(
+    result: ExtractionResult, fields: dict[str, Any], line_items: dict[int, dict[str, Any]]
+) -> ExtractionResult:
+    updated = result.model_copy(deep=True)
+
+    for name, value in fields.items():
+        if name in HEADER_FIELD_NAMES:
+            setattr(updated, name, _edited_field(value))
+
+    for row_index, subfields in line_items.items():
+        if not (0 <= row_index < len(updated.line_items)):
+            continue
+        item = updated.line_items[row_index]
+        for name, value in subfields.items():
+            if name in LINE_ITEM_FIELD_NAMES:
+                setattr(item, name, _edited_field(value))
+
+    return updated
 
 
 def run_extraction(pdf_path: str) -> ExtractionResult:
