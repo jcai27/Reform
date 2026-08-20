@@ -1,0 +1,349 @@
+/* ---------- Upload screen ---------- */
+
+.upload-screen {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 80px 24px;
+  text-align: center;
+}
+
+.upload-screen h1 {
+  font-size: 32px;
+  margin-bottom: 8px;
+}
+
+.subtitle {
+  color: var(--text-muted);
+  margin-bottom: 32px;
+}
+
+.dropzone {
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  padding: 48px 24px;
+  background: var(--panel-bg);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.dropzone.dragging {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.file-picker {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 10px 20px;
+  background: var(--accent);
+  color: white;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.file-picker input {
+  display: none;
+}
+
+.error-text {
+  color: var(--low);
+  margin-top: 16px;
+}
+
+.status-text {
+  color: var(--text-muted);
+  padding: 24px;
+}
+
+.recent-docs {
+  margin-top: 40px;
+  text-align: left;
+}
+
+.recent-docs h3 {
+  font-size: 14px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 12px;
+}
+
+.recent-docs ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recent-docs button {
+  width: 100%;
+  text-align: left;
+  padding: 12px 16px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+}
+
+.recent-docs button:hover {
+  border-color: var(--accent);
+}
+
+.recent-meta {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* ---------- Viewer layout ---------- */
+
+.viewer-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100svh;
+}
+
+.viewer-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+  flex-shrink: 0;
+}
+
+.back-button {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.doc-title {
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.viewer-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.viewer-pdf-pane {
+  flex: 1 1 60%;
+  overflow-y: auto;
+  background: var(--bg);
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+}
+
+.pdf-scroll {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.pdf-page-wrap {
+  position: relative;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.viewer-side-pane {
+  flex: 0 0 400px;
+  border-left: 1px solid var(--border);
+  background: var(--panel-bg);
+  overflow-y: auto;
+}
+
+/* ---------- Highlight overlay ---------- */
+
+.highlight-box {
+  position: absolute;
+  border-radius: 2px;
+  cursor: pointer;
+  border: 1.5px solid transparent;
+  transition: opacity 0.1s;
+}
+
+.highlight-box.tier-high {
+  background: rgba(22, 163, 74, 0.18);
+  border-color: rgba(22, 163, 74, 0.5);
+}
+.highlight-box.tier-medium {
+  background: rgba(180, 83, 9, 0.18);
+  border-color: rgba(180, 83, 9, 0.5);
+}
+.highlight-box.tier-low {
+  background: rgba(220, 38, 38, 0.18);
+  border-color: rgba(220, 38, 38, 0.5);
+}
+
+.highlight-box.active {
+  border-width: 2px;
+  border-color: var(--accent);
+  background: rgba(37, 99, 235, 0.25);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+
+/* ---------- Extraction panel ---------- */
+
+.extraction-panel {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.extraction-panel h3 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.ocr-banner {
+  background: var(--medium-bg);
+  color: var(--medium);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.field-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1.2fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.field-row:hover:not(:disabled) {
+  background: var(--bg);
+}
+
+.field-row.active {
+  background: var(--accent-bg);
+}
+
+.field-row:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.field-label {
+  color: var(--text-muted);
+}
+
+.field-value {
+  color: var(--text-h);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.confidence-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.confidence-high {
+  color: var(--high);
+  background: var(--high-bg);
+}
+.confidence-medium {
+  color: var(--medium);
+  background: var(--medium-bg);
+}
+.confidence-low {
+  color: var(--low);
+  background: var(--low-bg);
+}
+
+.line-items-table {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 12px;
+}
+
+.line-items-header,
+.line-items-row {
+  display: grid;
+  grid-template-columns: 0.6fr 2fr 1.2fr 1fr;
+}
+
+.line-items-header {
+  background: var(--bg);
+  color: var(--text-muted);
+  font-weight: 600;
+  padding: 8px;
+}
+
+.line-items-header span {
+  padding: 0 4px;
+}
+
+.line-items-row {
+  border-top: 1px solid var(--border);
+}
+
+.line-item-cell {
+  border: none;
+  background: none;
+  text-align: left;
+  padding: 8px 6px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-left: 3px solid transparent;
+}
+
+.line-item-cell.confidence-high {
+  border-left-color: var(--high);
+}
+.line-item-cell.confidence-medium {
+  border-left-color: var(--medium);
+}
+.line-item-cell.confidence-low {
+  border-left-color: var(--low);
+}
+
+.line-item-cell:hover:not(:disabled) {
+  background: var(--bg);
+}
+
+.line-item-cell.active {
+  background: var(--accent-bg);
+}
+
+.line-item-cell:disabled {
+  cursor: default;
+  color: var(--text-muted);
+}

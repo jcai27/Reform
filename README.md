@@ -1,0 +1,165 @@
+# Reform Document Upload Portal
+
+A document upload portal for freight-forwarding operations teams: upload a Bill of
+Lading / Commercial Invoice PDF, get structured shipment data extracted automatically,
+see a confidence score for every field, and click any field to see exactly where on the
+document it came from.
+
+## Steps to start the services
+
+You need an OpenAI API key (extraction uses `gpt-4o-mini` by default).
+
+### Option A — Docker Compose (recommended)
+
+```bash
+cp backend/.env.example backend/.env
+# edit backend/.env and set OPENAI_API_KEY=sk-...
+
+docker compose up --build
+```
+
+- Frontend: http://localhost:5173
+- Backend API: http://localhost:8000 (docs at `/docs`)
+
+### Option B — Run manually
+
+**Backend** (Python 3.11+; PyMuPDF/pydantic-core wheels aren't yet available for 3.14,
+so use 3.11–3.13):
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env   # then set OPENAI_API_KEY
+
+uvicorn app.main:app --reload --port 8000
+```
+
+OCR fallback for scanned PDFs (see Design) needs the `tesseract` binary on your PATH —
+`brew install tesseract` (macOS) or `apt-get install tesseract-ocr` (Linux). It's
+optional: without it, the app still extracts values from scanned pages via the model's
+vision input, it just can't draw a highlight box for them.
+
+**Frontend:**
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. If your backend isn't on `http://localhost:8000`, set
+`VITE_API_BASE` in `frontend/.env.local`.
+
+A synthetic sample document is included at `sample-docs/sample_bol_invoice.pdf` for a
+quick first try (real customer documents weren't available, so this was generated with
+`sample-docs/generate_sample.py` to exercise every required field).
+
+## Design
+
+### Architecture
+
+```
+frontend/  React + Vite + TypeScript, react-pdf (pdf.js) for rendering
+backend/   FastAPI (Python), PyMuPDF for PDF parsing, OpenAI for extraction
+```
+
+- `POST /api/documents` — upload a PDF, get back a document id.
+- `POST /api/documents/{id}/extract` — run (or return cached) extraction.
+- `GET /api/documents/{id}/file` — stream the original PDF to the viewer.
+
+Storage is just the filesystem (`backend/data/{id}/original.pdf` +
+`extraction.json`) — no database. For a document set this small (≤5 pages, one
+operator working a document at a time) a DB would be pure overhead; see
+Improvements for what production storage should look like.
+
+### Extraction pipeline
+
+1. **Parse the PDF locally** (`pdf_words.py`) — PyMuPDF pulls every word and its
+   bounding box from the embedded text layer. If a page has almost no text (a scan),
+   we fall back to Tesseract OCR on a rendered image of that page to recover word
+   positions. Either way we end up with a per-page word/bbox index, plus a rendered
+   PNG of each page.
+2. **Ask the model for structured fields** (`llm.py`) — the transcript (per-page text)
+   and the page images are sent together to OpenAI with a strict JSON schema
+   (`response_format: json_schema`) covering all the required header fields and a
+   `line_items` array. Sending both text *and* images means it still works on scans or
+   pages where the text layer is messy, while text keeps token cost down and improves
+   accuracy on digital PDFs. **Critically, every field's schema also asks for
+   `source_text`** — the exact verbatim substring the model read the value from, not a
+   paraphrase.
+3. **Ground each value back to a location** (`matching.py`) — for each field, we take
+   the model's `source_text` and independently re-locate it in *our own* word/bbox
+   index using fuzzy alignment (`rapidfuzz.fuzz.partial_ratio_alignment`), not the
+   model's say-so. If found, that gives us the bounding box(es) to highlight, plus a
+   match score.
+4. **Combine into a confidence score** (`extraction.py`) — final confidence is
+   `0.5 * model's_self_reported_confidence + 0.5 * grounding_match_score`, and if the
+   snippet can't be located in the document at all, confidence is capped low
+   regardless of how sure the model claims to be. **This is the key design decision**:
+   an LLM's self-reported confidence is not well-calibrated on its own (models are
+   often equally "confident" whether right or wrong), so we don't trust it in
+   isolation. We treat it as one signal and cross-check it against something we can
+   verify independently — whether the claimed source text is actually on the page,
+   and roughly where. A value we can't find gets a low score even if the model swears
+   it's right, because we also can't draw a highlight box for it, and an unverifiable
+   highlight-less "high confidence" would be actively misleading to an operator.
+5. **Row-level anchoring for line items** — short, generic snippets (a bare quantity
+   like `"18"`, a currency amount) can ambiguously match more than one spot on a page.
+   Since a line item's `description` is normally long and unique, it's grounded first;
+   its bounding box is then used as a search anchor (a narrow vertical band, i.e. "the
+   same table row") for that row's quantity/value/HTS code, before falling back to a
+   full-page search. This measurably fixed real mismatches during testing (a `"18"`
+   quantity was initially grounding to an unrelated `"18"` elsewhere on the page).
+
+### Frontend
+
+`react-pdf` renders each page to a canvas at a fixed width; highlight boxes are
+absolutely-positioned `<div>`s scaled by `renderedWidth / pageWidthInPoints`, using the
+same bbox coordinates PyMuPDF reported. Clicking a field in the sidebar (or a line-item
+cell) sets an "active" field id, which scrolls the PDF to the right page and emphasizes
+that box; all grounded fields are shown at all times with a light tint colored by
+confidence tier, so an operator gets an at-a-glance sense of which parts of the
+document extracted cleanly.
+
+## Assumptions
+
+- Documents are ≤5 pages (per the brief), text-based or scanned; the OCR fallback is a
+  best-effort path for scans, not a full document-AI replacement.
+- One user at a time, no auth/multi-tenancy — this is an internal ops tool, not a
+  customer-facing product, matching the brief.
+- `total_value_of_goods` means total declared value of goods, not freight/insurance
+  charges.
+- Line item HTS codes and monetary values are extracted as they appear; no validation
+  against real HTS code tables or currency normalization is performed.
+- No real customer documents were available, so `sample-docs/sample_bol_invoice.pdf`
+  is synthetic, generated to cover every required field for testing/demo purposes.
+- Filesystem storage assumes single-instance deployment (no shared/networked disk).
+
+## Improvements
+
+With more time:
+
+- **Persistence**: move from flat files to Postgres + S3/object storage, so the app
+  can run as more than one instance and documents survive a redeploy.
+- **Editable corrections**: let an operator correct a low-confidence field inline, and
+  feed corrections back as few-shot examples or eval data to improve extraction quality
+  over time.
+- **Better line-item table detection**: the row-anchoring heuristic works well for
+  clean tables; a dedicated table-structure model (or a second extraction pass focused
+  purely on the goods table) would handle multi-line descriptions and irregular table
+  layouts more robustly.
+- **Real OCR bounding boxes for scans**: currently OCR is a fallback that recovers
+  word positions but hasn't been stress-tested against noisy/low-quality scans, faxes,
+  or rotated pages — worth a dedicated evaluation set of real scanned freight
+  documents.
+- **Batch upload & queue**: today extraction is synchronous per document; a real ops
+  team would want to drop in a batch of documents and come back to results, which
+  argues for a background job queue and status polling/webhooks instead of a blocking
+  request.
+- **Confidence calibration**: the 50/50 blend of self-reported confidence and grounding
+  score was a reasoned starting point, not something tuned against labeled data. With
+  a set of real documents and known-correct answers, this could be calibrated (or
+  replaced with a small trained model) instead of a fixed formula.
+- **Auth & audit trail**: who uploaded what, when a field was manually corrected, and
+  by whom — needed before this could be a real multi-user tool.

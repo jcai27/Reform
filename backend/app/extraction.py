@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+from typing import Any
+
+from .llm import extract_fields
+from .matching import find_snippet
+from .models import BBox, ExtractionResult, FieldResult, LineItemResult, PageInfo
+from .pdf_words import PageData, extract_pages
+
+# When we can't ground a value in the page's own text/word index at all, we
+# can't verify it or highlight it -- so we cap confidence low regardless of
+# how sure the model claims to be. Grounded values blend the model's
+# self-reported confidence with the independent fuzzy-match score.
+UNGROUNDED_CONFIDENCE_CAP = 0.3
+LLM_CONFIDENCE_WEIGHT = 0.5
+GROUNDING_WEIGHT = 0.5
+
+
+def _build_field(
+    raw: dict[str, Any] | None, pages: list[PageData], anchor: BBox | None = None
+) -> FieldResult:
+    if raw is None:
+        return FieldResult()
+
+    value = raw.get("value")
+    source_text = raw.get("source_text")
+    llm_confidence = float(raw.get("confidence") or 0.0)
+
+    if value is None or not source_text:
+        return FieldResult(
+            value=value,
+            source_text=source_text,
+            llm_confidence=llm_confidence,
+            grounding_score=0.0,
+            confidence=min(llm_confidence, UNGROUNDED_CONFIDENCE_CAP) * 0.5,
+            bboxes=[],
+        )
+
+    match = find_snippet(source_text, pages, anchor=anchor)
+    if match is None:
+        return FieldResult(
+            value=value,
+            source_text=source_text,
+            llm_confidence=llm_confidence,
+            grounding_score=0.0,
+            confidence=min(llm_confidence, UNGROUNDED_CONFIDENCE_CAP),
+            bboxes=[],
+        )
+
+    grounding_score = match.score / 100.0
+    confidence = LLM_CONFIDENCE_WEIGHT * llm_confidence + GROUNDING_WEIGHT * grounding_score
+    bboxes = [
+        BBox(page=match.page, x0=r[0], y0=r[1], x1=r[2], y1=r[3]) for r in match.rects
+    ]
+    return FieldResult(
+        value=value,
+        source_text=source_text,
+        llm_confidence=llm_confidence,
+        grounding_score=grounding_score,
+        confidence=round(confidence, 3),
+        bboxes=bboxes,
+    )
+
+
+def run_extraction(pdf_path: str) -> ExtractionResult:
+    pages = extract_pages(pdf_path)
+    raw = extract_fields(pages)
+
+    line_items = []
+    for item in raw.get("line_items", []):
+        # Description text is the longest/most unique snippet in a line item
+        # and therefore the most reliable to locate first; the rest of the
+        # row's short/generic values (a bare number, a code) are then
+        # searched for near it rather than across the whole page.
+        description = _build_field(item.get("description"), pages)
+        row_anchor = description.bboxes[0] if description.bboxes else None
+        line_items.append(
+            LineItemResult(
+                quantity=_build_field(item.get("quantity"), pages, anchor=row_anchor),
+                description=description,
+                value=_build_field(item.get("value"), pages, anchor=row_anchor),
+                hts_code=_build_field(item.get("hts_code"), pages, anchor=row_anchor),
+            )
+        )
+
+    return ExtractionResult(
+        bill_of_lading_number=_build_field(raw.get("bill_of_lading_number"), pages),
+        invoice_number=_build_field(raw.get("invoice_number"), pages),
+        shipper_name=_build_field(raw.get("shipper_name"), pages),
+        shipper_address=_build_field(raw.get("shipper_address"), pages),
+        consignee_name=_build_field(raw.get("consignee_name"), pages),
+        consignee_address=_build_field(raw.get("consignee_address"), pages),
+        total_value_of_goods=_build_field(raw.get("total_value_of_goods"), pages),
+        line_items=line_items,
+        pages=[
+            PageInfo(page=p.page, width=p.width, height=p.height, ocr_used=p.ocr_used)
+            for p in pages
+        ],
+    )
